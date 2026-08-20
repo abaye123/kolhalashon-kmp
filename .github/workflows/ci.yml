@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # The Android target compiles against SDK 37, which is not on the runner image by default.
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Offline tests only. The live suite is opt-in and never runs here: the API is behind bot
+      # protection that would fail the build for reasons unrelated to this repository.
+      - name: Build
+        run: ./gradlew build --stacktrace
+
+      - name: Lint
+        run: ./gradlew ktlintCheck detekt
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: build/reports/

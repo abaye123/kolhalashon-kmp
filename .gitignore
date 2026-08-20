@@ -1,0 +1,12 @@
+.gradle/
+build/
+.kotlin/
+local.properties
+captures/
+.idea/
+*.iml
+*.log
+.DS_Store
+node_modules/
+
+# kotlin-js-store/yarn.lock is deliberately NOT ignored: it pins the JS toolchain for reproducible builds.

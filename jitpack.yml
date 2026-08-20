@@ -1,0 +1,6 @@
+# JitPack builds this repo with no credentials of its own, so the Android target is skipped:
+# its SDK is not installed on the build image. Every other target is published.
+jdk:
+  - openjdk17
+install:
+  - ./gradlew -Pkolhalashon.android=false publishToMavenLocal
