@@ -1,11 +1,16 @@
 package dev.kdroid.kolhalashon.internal
 
+import dev.kdroid.kolhalashon.SearchOrder
+import dev.kdroid.kolhalashon.ShiurLanguage
 import dev.kdroid.kolhalashon.ShiurQuery
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * The body of `POST Search/WebSite_GetRavShiurim/`.
+ * The one body shared by the site's `Search/` POST endpoints, of which this library uses two:
+ * `WebSite_GetRavShiurim/` and `WebSite_GetShiurimUnderNode`. They differ only in what `GeneralID`
+ * means - a rav id for the first, a folder id for the second - so one DTO serves both rather than
+ * two identical copies that would drift apart.
  *
  * Sixteen of these eighteen fields are the site's "no filter" sentinels and never vary: the search
  * endpoint is shared with the site's Gemara, Moed and Parasha browsers, and it expects every one of
@@ -13,14 +18,19 @@ import kotlinx.serialization.Serializable
  * sentinel throughout. This is the one place they are written down, so [ShiurQuery] can stay small.
  */
 @Serializable
-internal data class RavShiurimRequest(
+internal data class SearchRequest(
     @SerialName("GeneralID") val generalId: Int,
     @SerialName("FromRow") val fromRow: Int,
     @SerialName("NumOfRows") val numOfRows: Int,
     @SerialName("SearchOrder") val searchOrder: Int,
     @SerialName("LangID") val langId: Int = NO_FILTER,
-    // Misspelled on the wire, and pinned: the site's own GetRavShiurim assigns -1 to it
-    // unconditionally before posting, so sending anything else would leave the known-good body.
+    // Misspelled on the wire, and pinned at the sentinel whichever endpoint is being called. For
+    // the rav endpoint that is forced on us: the site's own GetRavShiurim assigns -1 to it
+    // unconditionally, so anything else would leave the known-good body. The node endpoint does no
+    // such forcing, and the sentinel is still what belongs here: this field is the signed-in user's
+    // display-language preference (the site fills it from userService.languageID), not a content
+    // filter, and this library has no user to take one from. The caller's language goes to LangID,
+    // which is the actual language filter.
     @SerialName("PrefferedLanguage") val prefferedLanguage: Int = NO_FILTER,
     @SerialName("QueryType") val queryType: Int = NO_FILTER,
     @SerialName("MasechetID") val masechetId: Int = NO_FILTER,
@@ -51,12 +61,24 @@ internal data class RavShiurimRequest(
 
         val FILTER_SWITCH: String = "1".repeat(FILTER_SWITCH_LENGTH)
 
-        fun from(query: ShiurQuery): RavShiurimRequest = RavShiurimRequest(
+        /**
+         * @param generalId the context id the endpoint reads off the body: a rav id for
+         *   `WebSite_GetRavShiurim/`, a folder id for `WebSite_GetShiurimUnderNode`.
+         */
+        fun of(generalId: Int, fromRow: Int, rows: Int, order: SearchOrder, language: ShiurLanguage): SearchRequest = SearchRequest(
+            generalId = generalId,
+            fromRow = fromRow,
+            numOfRows = rows,
+            searchOrder = order.wireValue,
+            langId = language.id,
+        )
+
+        fun from(query: ShiurQuery): SearchRequest = of(
             generalId = query.ravId,
             fromRow = query.fromRow,
-            numOfRows = query.rowsPerPage,
-            searchOrder = query.order.wireValue,
-            langId = query.language.id,
+            rows = query.rowsPerPage,
+            order = query.order,
+            language = query.language,
         )
     }
 }

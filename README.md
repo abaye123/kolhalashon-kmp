@@ -29,7 +29,7 @@ dependencyResolutionManagement {
 kotlin {
     sourceSets {
         commonMain.dependencies {
-            implementation("com.github.kdroidFilter:kolhalashon-kmp:0.1.0")
+            implementation("com.github.kdroidFilter:kolhalashon-kmp:0.2.0")
         }
     }
 }
@@ -51,7 +51,7 @@ maven("https://maven.pkg.github.com/kdroidFilter/kolhalashon-kmp") {
 }
 ```
 
-then `implementation("dev.kdroid:kolhalashon:0.1.0")`.
+then `implementation("dev.kdroid:kolhalashon:0.2.0")`.
 
 To publish there yourself, set `gpr.user` and `gpr.key` (or the `GITHUB_ACTOR` and `GITHUB_TOKEN`
 environment variables) and run:
@@ -111,6 +111,8 @@ val url = KolHalashonUrls.audio(fileId = 42740657)
 | `ravShiurimCount(ravId, language = options.language)` | `Int` | the only total the API reports |
 | `allRavShiurim(query, concurrency = 1)` | `Flow<Shiur>` | cold, lazy, cancellable; see below |
 | `ravFolders(ravId, language = options.language)` | `List<RavFolder>` | a rav's top-level folders |
+| `shiurimUnderFolder(folderId, fromRow = 0, rowsPerPage = 24, order, language)` | `ShiurPage` | one page of the shiurim inside a folder |
+| `allShiurimUnderFolder(folderId, fromRow = 0, rowsPerPage = 24, order, language)` | `Flow<Shiur>` | cold, lazy, cancellable; sequential only |
 | `close()` | | closes the pool unless the client was injected |
 
 `KolHalashonClient` implements `AutoCloseable`, so `use { }` works. One instance owns one connection
@@ -119,6 +121,12 @@ pool; build it once and share it rather than creating one per request.
 `allRavShiurim` fetches nothing until collected, fetches no page until the previous one is consumed,
 and stops when the server returns a short page. Passing `concurrency > 1` first asks for the total,
 then fetches up to `options.maxConcurrency` pages at a time and **does not preserve order**.
+
+`shiurimUnderFolder` lists what is inside one of the folders `ravFolders` returns; it is the same
+search endpoint as `ravShiurim` with the folder id in place of the rav id, so pages, ordering and
+error handling behave identically. `allShiurimUnderFolder` walks those pages the lazy way
+`allRavShiurim` does, but has no `concurrency` parameter: parallel paging needs a total to stop at,
+and the API reports a count for a rav only, never for a folder.
 
 ### `KolHalashonUrls` (pure, no I/O, no client)
 

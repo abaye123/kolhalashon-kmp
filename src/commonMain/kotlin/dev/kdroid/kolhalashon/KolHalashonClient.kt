@@ -2,8 +2,8 @@ package dev.kdroid.kolhalashon
 
 import dev.kdroid.kolhalashon.internal.CF_MITIGATED_HEADER
 import dev.kdroid.kolhalashon.internal.RavFolderWire
-import dev.kdroid.kolhalashon.internal.RavShiurimRequest
 import dev.kdroid.kolhalashon.internal.ScalarWire
+import dev.kdroid.kolhalashon.internal.SearchRequest
 import dev.kdroid.kolhalashon.internal.ShiurWire
 import dev.kdroid.kolhalashon.internal.generateSiteKey
 import dev.kdroid.kolhalashon.internal.isCloudflareChallenge
@@ -92,20 +92,13 @@ public class KolHalashonClient(public val options: KolHalashonOptions = KolHalas
      * @throws KolHalashonHttpError on any other unusable response.
      * @throws KolHalashonParseError when the response was not a JSON array at all.
      */
-    public suspend fun ravShiurim(query: ShiurQuery): ShiurPage {
-        val operation = "ravShiurim(rav=${query.ravId}, fromRow=${query.fromRow})"
-        val body = json.encodeToString(RavShiurimRequest.serializer(), RavShiurimRequest.from(query))
-        val raw = requestText(operation, RAV_SHIURIM_PATH, body)
-        val decoded = decodeArray(operation, raw, ShiurWire.serializer()) {
-            it.toShiur(options.siteBaseUrl, options.baseUrl)
-        }
-        return ShiurPage(
-            items = decoded.items,
-            fromRow = query.fromRow,
-            rowsPerPage = query.rowsPerPage,
-            skippedMalformed = decoded.skipped,
-        )
-    }
+    public suspend fun ravShiurim(query: ShiurQuery): ShiurPage = shiurSearch(
+        operation = "ravShiurim(rav=${query.ravId}, fromRow=${query.fromRow})",
+        path = RAV_SHIURIM_PATH,
+        request = SearchRequest.from(query),
+        fromRow = query.fromRow,
+        rowsPerPage = query.rowsPerPage,
+    )
 
     /**
      * How many shiurim a rav has, which is the only place the API reports a total at all.
@@ -147,6 +140,67 @@ public class KolHalashonClient(public val options: KolHalashonOptions = KolHalas
         return decodeArray(operation, raw, RavFolderWire.serializer()) { it.toRavFolder() }.items
     }
 
+    /**
+     * One page of the shiurim inside a folder, the ids for which come from [ravFolders].
+     *
+     * This is the same search endpoint as [ravShiurim] wearing a different hat, so everything said
+     * there holds here: unreadable rows are dropped rather than thrown, and a short page is the only
+     * end-of-list signal there is.
+     *
+     * @param language a filter on the content language, sent as the body's `LangID`. As on
+     *   [ShiurQuery.language] this is best-effort; with the default the body is the known-good one.
+     * @throws KolHalashonRateLimitedError when Cloudflare turned the request away.
+     * @throws KolHalashonHttpError on any other unusable response.
+     * @throws KolHalashonParseError when the response was not a JSON array at all.
+     */
+    public suspend fun shiurimUnderFolder(
+        folderId: Int,
+        fromRow: Int = 0,
+        rowsPerPage: Int = ShiurQuery.DEFAULT_ROWS_PER_PAGE,
+        order: SearchOrder = SearchOrder.NEWEST_FIRST,
+        language: ShiurLanguage = options.language,
+    ): ShiurPage {
+        require(fromRow >= 0) { "fromRow must not be negative, was $fromRow" }
+        require(rowsPerPage > 0) { "rowsPerPage must be positive, was $rowsPerPage" }
+        return shiurSearch(
+            operation = "shiurimUnderFolder(folder=$folderId, fromRow=$fromRow)",
+            path = FOLDER_SHIURIM_PATH,
+            request = SearchRequest.of(
+                generalId = folderId,
+                fromRow = fromRow,
+                rows = rowsPerPage,
+                order = order,
+                language = language,
+            ),
+            fromRow = fromRow,
+            rowsPerPage = rowsPerPage,
+        )
+    }
+
+    /**
+     * Every shiur inside a folder, page by page, as a cold [Flow], with the same laziness and
+     * cancellation behaviour as [allRavShiurim].
+     *
+     * There is deliberately no concurrency knob here. Fetching pages in parallel needs a total to
+     * bound the walk with, and the API reports a count for a rav only - nothing answers "how many
+     * shiurim are under this folder", so a parallel walk would have nowhere to stop.
+     */
+    public fun allShiurimUnderFolder(
+        folderId: Int,
+        fromRow: Int = 0,
+        rowsPerPage: Int = ShiurQuery.DEFAULT_ROWS_PER_PAGE,
+        order: SearchOrder = SearchOrder.NEWEST_FIRST,
+        language: ShiurLanguage = options.language,
+    ): Flow<Shiur> = flow {
+        var offset = fromRow
+        while (currentCoroutineContext().isActive) {
+            val page = shiurimUnderFolder(folderId, offset, rowsPerPage, order, language)
+            page.items.forEach { emit(it) }
+            if (!page.hasMore) break
+            offset = page.nextFromRow
+        }
+    }
+
     // ---------------------------------------------------------------- teardown
 
     /** Closes the connection pool, unless the [HttpClient] was borrowed rather than created here. */
@@ -155,6 +209,24 @@ public class KolHalashonClient(public val options: KolHalashonOptions = KolHalas
     }
 
     // ---------------------------------------------------------------- internals
+
+    /**
+     * The shared half of every shiur search: one POST, one array of rows, one [ShiurPage]. The
+     * endpoints differ only in the path and in what `GeneralID` on the body means.
+     */
+    private suspend fun shiurSearch(operation: String, path: String, request: SearchRequest, fromRow: Int, rowsPerPage: Int): ShiurPage {
+        val body = json.encodeToString(SearchRequest.serializer(), request)
+        val raw = requestText(operation, path, body)
+        val decoded = decodeArray(operation, raw, ShiurWire.serializer()) {
+            it.toShiur(options.siteBaseUrl, options.baseUrl)
+        }
+        return ShiurPage(
+            items = decoded.items,
+            fromRow = fromRow,
+            rowsPerPage = rowsPerPage,
+            skippedMalformed = decoded.skipped,
+        )
+    }
 
     private fun sequentialShiurim(query: ShiurQuery): Flow<Shiur> = flow {
         var fromRow = query.fromRow
@@ -322,6 +394,9 @@ public class KolHalashonClient(public val options: KolHalashonOptions = KolHalas
 
     private companion object {
         const val RAV_SHIURIM_PATH = "Search/WebSite_GetRavShiurim/"
+
+        // No trailing slash, unlike the rav path: this is how the site itself spells it.
+        const val FOLDER_SHIURIM_PATH = "Search/WebSite_GetShiurimUnderNode"
         const val SITE_KEY_HEADER = "authorization-site-key"
         const val BACKOFF_BASE_MILLIS = 500L
         const val HTTP_OK = 200
