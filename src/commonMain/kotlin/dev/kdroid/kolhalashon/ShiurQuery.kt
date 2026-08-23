@@ -4,7 +4,7 @@ package dev.kdroid.kolhalashon
  * What to ask for from [KolHalashonClient.ravShiurim].
  *
  * The remote search body has eighteen fields, sixteen of which are "no filter" sentinels. Hiding
- * them is this type's whole job: see `internal/RavShiurimRequest.kt` for the sentinels and why they
+ * them is this type's whole job: see `internal/SearchRequest.kt` for the sentinels and why they
  * are what they are.
  *
  * There is deliberately no category filter here. The wire body has a `FiltersArray`, but its element

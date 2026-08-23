@@ -15,7 +15,7 @@ plugins {
 }
 
 group = "dev.kdroid"
-version = "0.1.0"
+version = "0.2.0"
 
 // The Android target needs an installed SDK (compileSdk 37). Anyone without one can build every
 // other target with -Pkolhalashon.android=false instead of editing this file, which is also how
